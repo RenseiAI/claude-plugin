@@ -7,11 +7,19 @@
 # the plugin README's allowlist caveat). This script is the sanctioned,
 # flag-free push path for installs that can't or don't run the channel rung.
 #
-# It loops the pinned `rensei claude channel poll-inbox` on an interval and prints whatever new
-# lines it returns — that subcommand already does the actual a2a_inbox poll +
-# cursor persistence (internal/channel.PollInboxLines, cmd/rensei/
-# channel_cmd.go). This script only adds the "loop forever", the failure
-# reporting, and the double-delivery guard below.
+# Claude Code arms it when the session starts (monitors.json "when":
+# "always"), in every session, so an idle session that never used a skill
+# still hears about new messages.
+#
+# It loops the pinned `rensei claude channel poll-inbox` on an interval and
+# prints whatever new lines it returns — that subcommand does the inbox poll
+# and keeps the read position. The position is per Claude session: the CLI
+# keys it on CLAUDE_CODE_SESSION_ID, which Claude Code sets for the commands
+# it runs. If it is missing, this script keys the position on its own process
+# instead, so it is still never shared with the user's other sessions (the
+# Stop hook then keeps a separate one, and an event can surface twice; events
+# carry a msg_id to dedupe on). This script only adds the "loop forever", the
+# failure reporting, and the double-delivery guard below.
 #
 # STDOUT IS THE ONLY CHANNEL THAT REACHES ANYONE. Claude Code turns each
 # stdout line into a notification and DISCARDS a monitor's stderr entirely.
@@ -82,6 +90,13 @@ if ! "$LAUNCHER" claude profile-check >/dev/null 2>&1; then
   # message that explains why rung 2 is about to be dead for the session.
   echo "rensei-inbox-follow: the pinned Rensei Claude profile is unavailable, so swarm-event polling is off for this session — run 'rensei claude install --scope user' from a terminal and restart Claude Code."
   exit 1
+fi
+
+# Never fall back to the CLI's host-wide read position: with it, the first of
+# the user's Claude sessions to poll consumes every other session's events.
+if [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  CLAUDE_CODE_SESSION_ID="inbox-follow-$$-$(date +%s)"
+  export CLAUDE_CODE_SESSION_ID
 fi
 
 heartbeat_is_fresh() {

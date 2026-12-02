@@ -8,10 +8,13 @@
 # Claude reads it before actually ending the turn — the documented Claude
 # Code Stop-hook contract (block-with-reason via a non-zero exit + stderr).
 #
-# It reuses the pinned "rensei claude channel poll-inbox" (same cursor file the swarm-inbox
-# monitor uses, in ~/.rensei/channel-inbox-cursor.json) rather than a
-# separate probe — whichever rung's poll fires first advances the shared
-# cursor, so this hook and the monitor never double-report the same event.
+# It reuses the pinned "rensei claude channel poll-inbox" rather than a
+# separate probe. The CLI keeps one read position per Claude session (keyed
+# by CLAUDE_CODE_SESSION_ID), shared with this session's swarm-inbox monitor:
+# whichever rung's poll fires first advances it, so this hook and the
+# monitor do not double-report an event, and other Claude sessions of the
+# same user keep their own position. The session id is taken from the hook
+# payload when the environment lacks it.
 #
 # Two hard safety rules, because this hook can block a session from ending:
 #
@@ -65,6 +68,12 @@ case "$INPUT" in
     exit 0
     ;;
 esac
+
+if [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  session_id="$(printf '%s' "$INPUT" | tr -d '\n' |
+    sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  if [ -n "$session_id" ]; then export CLAUDE_CODE_SESSION_ID="$session_id"; fi
+fi
 
 if ! "$LAUNCHER" claude profile-check >/dev/null 2>&1; then
   exit 0 # nothing to probe; do not block a session that lacks the CLI.
