@@ -36,7 +36,8 @@
 # "check_swarm_inbox" tool on the "rensei" HTTP MCP server as the follow-up
 # the reason should point at. That tool does not exist and adding one is
 # server-side and outside this plugin's scope. The available equivalent is
-# a2a_inbox on the same server — this hook's reason names that instead.
+# a2a_list_unread on the same server, which lists unread mail without moving
+# any read position — this hook's reason names that instead.
 set -euo pipefail
 
 LAUNCHER="${1:?Rensei launcher path is required}"
@@ -112,7 +113,7 @@ if [ -n "$OUTPUT" ]; then
   echo "$OUTPUT"
   {
     echo "swarm events pending — the events above just arrived. Call the"
-    echo "\"rensei\" MCP server's mcp__plugin_rensei_rensei__a2a_inbox tool for"
+    echo "\"rensei\" MCP server's mcp__plugin_rensei_rensei__a2a_list_unread tool for"
     echo "full structured detail (and the \"rensei-events\" server's"
     echo "mcp__plugin_rensei_rensei-events__ack_event /"
     echo "mcp__plugin_rensei_rensei-events__mark_handled once handled),"

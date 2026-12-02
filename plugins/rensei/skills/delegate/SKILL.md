@@ -41,7 +41,7 @@ follow — act on the receipt's typed fields.
 
 If nothing has reported back and you want to check without waiting for the
 next rung delivery, `watch_session {sessionId}` streams the live transcript
-and `a2a_inbox` shows any durable messages addressed to you directly.
+and `a2a_list_unread` shows any durable messages addressed to you directly.
 
 ## When it goes wrong
 

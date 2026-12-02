@@ -91,14 +91,17 @@ one — see `/rensei:setup` for the full ladder.
 | 1 | Channel push + permission relay | Allowlist/dev-flag above |
 | 2 | Monitor (`rensei-inbox-follow.sh`) | Nothing |
 | 3 | Stop hook drain-check | Nothing |
-| 4 | Durable poll (`a2a_inbox`, or `/rensei:swarm-status`) | MCP reachability only |
+| 4 | Durable poll (`a2a_list_unread`, or `/rensei:swarm-status`) | MCP reachability only |
 
 Rungs 2 and 3 both run by default and both poll the same durable inbox. They
 share one read position per Claude session (keyed on Claude Code's session
 id), so another session of the same user keeps its own position and still
-sees the message. They watch the project pinned by `rensei claude install`;
-with no pinned project the start-up text says so. The same event can still
-surface twice. That is deliberate. Every event carries a
+sees the message. The channel server (rung 1) keeps a separate position, so
+it never takes a message before the monitor can print it. A session's first
+poll prints one line counting the mail that was already unread, instead of
+replaying it. Rungs 2 and 3 watch the project pinned by `rensei claude
+install`; with no pinned project the start-up text says so. The same event can still surface
+twice. That is deliberate. Every event carries a
 `msg_id` regardless of which rung delivered it and the skills dedupe on it,
 so a duplicate costs nothing — whereas suppressing a rung costs a delivery
 path.
