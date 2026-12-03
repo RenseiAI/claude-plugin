@@ -37,10 +37,10 @@ reading:
 - `cancel_session` — stop a child.
 - `get_session_receipt` — the typed completion receipt (exit status, artifact
   refs, cost) once a child is done.
-- `a2a_list_agents` / `a2a_send_message` / `a2a_inbox` — the durable,
-  address-by-handle mailbox underneath all of the above; every child is
-  reachable this way even if you never called `dispatch_child` on it
-  yourself (e.g. a peer another coordinator spawned).
+- The durable, address-by-handle mailbox underneath all of the above: every
+  child is reachable through it even if you never called `dispatch_child` on
+  it yourself (e.g. a peer another coordinator spawned). How to message and
+  read mail is in the guide: run `rensei skill show`.
 
 All six spawn/lifecycle tools require your credential to carry the
 platform's spawn capability. If `dispatch_child` fails with an

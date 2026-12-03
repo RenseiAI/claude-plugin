@@ -9,9 +9,9 @@ Claude Code session - the swarm coordinator front-end for Claude.
 | --- | --- |
 | `rensei` MCP server (`.mcp.json`) | Remote HTTP MCP over `/api/cli/mcp`: spawn/steer/observe tools plus the durable A2A mailbox. Auth and org/project scope come from the profile created by `rensei claude install`; the bearer is refreshed on every connection or reconnect. |
 | `rensei-events` MCP server (`.mcp.json`) | The stdio **channel**: `rensei claude channel serve` through the generated launcher, so it uses the same pinned identity and scope as HTTP MCP. |
-| Monitor (`monitors/monitors.json`) | `rensei-inbox-follow.sh` — flag-free fallback push: a background loop that prints one line per new event. |
-| Hooks (`hooks/hooks.json`) | `SessionStart` preflight (CLI installed + authenticated); `Stop` drain-check (blocks end-of-turn with a reason if events are pending). |
-| Skills (`skills/`) | `/rensei:setup`, `/rensei:swarm`, `/rensei:delegate`, `/rensei:swarm-status` — usage patterns for the tool vocabulary above. |
+| Monitor (`monitors/monitors.json`) | `rensei-inbox-follow.sh` — flag-free fallback push: a background loop, started with every session, that prints one line per new message or event. |
+| Hooks (`hooks/hooks.json`) | `SessionStart` prints the start-up text the CLI generates (where the session is and how to reach other agents), or one reinstall line when the install is unusable; `Stop` drain-check (blocks end-of-turn with a reason if events are pending). |
+| Skills (`skills/`) | `/rensei:setup`, `/rensei:swarm`, `/rensei:delegate`, `/rensei:swarm-status` — usage patterns for the spawn tools above. The full guide ships with the CLI: `rensei skill show`. |
 | Agent (`agents/swarm-triage.md`) | Read-only local subagent that summarizes a child's transcript/receipt with untrusted-content handling, so you don't have to hold a full transcript in your own context. |
 
 ## Install
@@ -91,10 +91,17 @@ one — see `/rensei:setup` for the full ladder.
 | 1 | Channel push + permission relay | Allowlist/dev-flag above |
 | 2 | Monitor (`rensei-inbox-follow.sh`) | Nothing |
 | 3 | Stop hook drain-check | Nothing |
-| 4 | Durable poll (`a2a_inbox`, or `/rensei:swarm-status`) | MCP reachability only |
+| 4 | Durable poll (`a2a_list_unread`, or `/rensei:swarm-status`) | MCP reachability only |
 
-Rungs 2 and 3 both run by default and both poll the same durable inbox, so
-the same event can surface twice. That is deliberate. Every event carries a
+Rungs 2 and 3 both run by default and both poll the same durable inbox. They
+share one read position per Claude session (keyed on Claude Code's session
+id), so another session of the same user keeps its own position and still
+sees the message. The channel server (rung 1) keeps a separate position, so
+it never takes a message before the monitor can print it. A session's first
+poll prints one line counting the mail that was already unread, instead of
+replaying it. Rungs 2 and 3 watch the project pinned by `rensei claude
+install`; with no pinned project the start-up text says so. The same event can still surface
+twice. That is deliberate. Every event carries a
 `msg_id` regardless of which rung delivered it and the skills dedupe on it,
 so a duplicate costs nothing — whereas suppressing a rung costs a delivery
 path.
@@ -158,5 +165,5 @@ identity, select it in the Rensei CLI and rerun `rensei claude install
   on.
 - **Duplicate notifications for the same event**: dedupe by `msg_id` — this
   can happen when rung 3 (Stop hook) and rung 2 (monitor) both fire close
-  together before the shared cursor file catches up; it is a documented,
-  tolerated failure mode (spec §6), not a bug report.
+  together before the session's read position catches up; it is a
+  documented, tolerated failure mode, not a bug report.

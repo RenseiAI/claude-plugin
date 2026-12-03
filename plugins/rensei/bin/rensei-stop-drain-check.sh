@@ -8,10 +8,13 @@
 # Claude reads it before actually ending the turn — the documented Claude
 # Code Stop-hook contract (block-with-reason via a non-zero exit + stderr).
 #
-# It reuses the pinned "rensei claude channel poll-inbox" (same cursor file the swarm-inbox
-# monitor uses, in ~/.rensei/channel-inbox-cursor.json) rather than a
-# separate probe — whichever rung's poll fires first advances the shared
-# cursor, so this hook and the monitor never double-report the same event.
+# It reuses the pinned "rensei claude channel poll-inbox" rather than a
+# separate probe. The CLI keeps one read position per Claude session (keyed
+# by CLAUDE_CODE_SESSION_ID), shared with this session's swarm-inbox monitor:
+# whichever rung's poll fires first advances it, so this hook and the
+# monitor do not double-report an event, and other Claude sessions of the
+# same user keep their own position. The session id is taken from the hook
+# payload when the environment lacks it.
 #
 # Two hard safety rules, because this hook can block a session from ending:
 #
@@ -33,7 +36,8 @@
 # "check_swarm_inbox" tool on the "rensei" HTTP MCP server as the follow-up
 # the reason should point at. That tool does not exist and adding one is
 # server-side and outside this plugin's scope. The available equivalent is
-# a2a_inbox on the same server — this hook's reason names that instead.
+# a2a_list_unread on the same server, which lists unread mail without moving
+# any read position — this hook's reason names that instead.
 set -euo pipefail
 
 LAUNCHER="${1:?Rensei launcher path is required}"
@@ -65,6 +69,12 @@ case "$INPUT" in
     exit 0
     ;;
 esac
+
+if [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  session_id="$(printf '%s' "$INPUT" | tr -d '\n' |
+    sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  if [ -n "$session_id" ]; then export CLAUDE_CODE_SESSION_ID="$session_id"; fi
+fi
 
 if ! "$LAUNCHER" claude profile-check >/dev/null 2>&1; then
   exit 0 # nothing to probe; do not block a session that lacks the CLI.
@@ -103,7 +113,7 @@ if [ -n "$OUTPUT" ]; then
   echo "$OUTPUT"
   {
     echo "swarm events pending — the events above just arrived. Call the"
-    echo "\"rensei\" MCP server's mcp__plugin_rensei_rensei__a2a_inbox tool for"
+    echo "\"rensei\" MCP server's mcp__plugin_rensei_rensei__a2a_list_unread tool for"
     echo "full structured detail (and the \"rensei-events\" server's"
     echo "mcp__plugin_rensei_rensei-events__ack_event /"
     echo "mcp__plugin_rensei_rensei-events__mark_handled once handled),"
