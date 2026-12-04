@@ -20,6 +20,24 @@
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/rensei-stop-drain-check.sh",
             "args": ["${CLAUDE_PLUGIN_DATA}/rensei"],
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/rensei-usage-report.sh",
+            "args": ["${CLAUDE_PLUGIN_DATA}/rensei", "--interval"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/rensei-usage-report.sh",
+            "args": ["${CLAUDE_PLUGIN_DATA}/rensei", "--final"],
+            "timeout": 5
           }
         ]
       }

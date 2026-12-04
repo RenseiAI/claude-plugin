@@ -46,7 +46,7 @@ if [ -z "${CLAUDE_PROJECT_DIR:-}" ]; then
   if [ -n "$cwd" ]; then export CLAUDE_PROJECT_DIR="$cwd"; fi
 fi
 
-if ! "$LAUNCHER" claude profile-check >/dev/null 2>&1; then
+if ! printf '%s' "$INPUT" | "$LAUNCHER" claude profile-check >/dev/null 2>&1; then
   echo "Rensei plugin: the pinned local integration is unavailable; run 'rensei claude install --scope user' from a terminal, then restart Claude Code."
   exit 0
 fi

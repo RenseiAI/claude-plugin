@@ -10,7 +10,7 @@ Claude Code session - the swarm coordinator front-end for Claude.
 | `rensei` MCP server (`.mcp.json`) | Remote HTTP MCP over `/api/cli/mcp`: spawn/steer/observe tools plus the durable A2A mailbox. Auth and org/project scope come from the profile created by `rensei claude install`; the bearer is refreshed on every connection or reconnect. |
 | `rensei-events` MCP server (`.mcp.json`) | The stdio **channel**: `rensei claude channel serve` through the generated launcher, so it uses the same pinned identity and scope as HTTP MCP. |
 | Monitor (`monitors/monitors.json`) | `rensei-inbox-follow.sh` — flag-free fallback push: a background loop, started with every session, that prints one line per new message or event. |
-| Hooks (`hooks/hooks.json`) | `SessionStart` prints the start-up text the CLI generates (where the session is and how to reach other agents), or one reinstall line when the install is unusable; `Stop` drain-check (blocks end-of-turn with a reason if events are pending). |
+| Hooks (`hooks/hooks.json`) | `SessionStart` prints the start-up text the CLI generates (where the session is and how to reach other agents), or one reinstall line when the install is unusable; `Stop` runs the inbox drain-check and a detached interval usage report (`--interval`); `SessionEnd` flushes a detached final usage report (`--final`). |
 | Skills (`skills/`) | `/rensei:setup`, `/rensei:swarm`, `/rensei:delegate`, `/rensei:swarm-status` — usage patterns for the spawn tools above. The full guide ships with the CLI: `rensei skill show`. |
 | Agent (`agents/swarm-triage.md`) | Read-only local subagent that summarizes a child's transcript/receipt with untrusted-content handling, so you don't have to hold a full transcript in your own context. |
 
@@ -114,6 +114,14 @@ was passed. On a default install the heartbeat is therefore fresh while rung
 1 delivers nothing, and honoring it would silently disable rung 2 as well.
 If you actually run with `--channels` and would rather not see duplicates,
 set `RENSEI_MONITOR_RESPECT_CHANNEL=1`.
+
+## Usage capture
+
+The plugin captures session usage metadata automatically at turn boundaries (`Stop` hook, `--interval`), periodically during long sessions (`rensei-inbox-follow.sh`, every `RENSEI_USAGE_FLUSH_INTERVAL_SECONDS:-300` seconds), and on session exit (`SessionEnd` hook, `--final`):
+
+- **Privacy**: only token counts and model metadata are reported — never prompt or transcript text.
+- **Non-blocking**: `rensei-usage-report.sh` forwards hook metadata to the pinned `rensei` binary in a detached background process with silent stdout/stderr, a bounded watchdog (8s `--interval`, 15s `--final`), and an unconditional `exit 0`, so turn ends and session exits are never delayed.
+- **Zero configuration**: works with no environment variables set by the user. Set `RENSEI_CLAUDE_SESSION=off` to disable usage reporting.
 
 ## Honest status: what's real vs. what needs a live platform
 

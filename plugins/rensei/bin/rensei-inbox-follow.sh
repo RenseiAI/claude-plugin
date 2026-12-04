@@ -62,6 +62,7 @@ HEARTBEAT_FLAG="${HOME}/.rensei/channel-active.flag"
 # credential, platform 403) degrades to a slow retry instead of a hot loop.
 FAILURE_NOTICE_AFTER="${RENSEI_MONITOR_FAILURE_NOTICE_AFTER:-4}"
 MAX_BACKOFF_SECONDS="${RENSEI_MONITOR_MAX_BACKOFF:-300}"
+USAGE_FLUSH_INTERVAL_SECONDS="${RENSEI_USAGE_FLUSH_INTERVAL_SECONDS:-300}"
 
 require_uint_between() {
   name="$1"
@@ -85,6 +86,23 @@ require_uint_between RENSEI_MONITOR_RESPECT_CHANNEL "$RESPECT_CHANNEL" 0 1
 require_uint_between RENSEI_MONITOR_FAILURE_NOTICE_AFTER "$FAILURE_NOTICE_AFTER" 1 1000
 require_uint_between RENSEI_MONITOR_MAX_BACKOFF "$MAX_BACKOFF_SECONDS" 1 86400
 
+# Clamp/default RENSEI_USAGE_FLUSH_INTERVAL_SECONDS softly instead of exiting
+# 1, so a misconfigured usage-flush env var never disables the rung-2 monitor.
+case "$USAGE_FLUSH_INTERVAL_SECONDS" in
+  '' | *[!0-9]*) USAGE_FLUSH_INTERVAL_SECONDS=300 ;;
+  *)
+    USAGE_FLUSH_INTERVAL_SECONDS="${USAGE_FLUSH_INTERVAL_SECONDS#"${USAGE_FLUSH_INTERVAL_SECONDS%%[!0]*}"}"
+    [ -z "$USAGE_FLUSH_INTERVAL_SECONDS" ] && USAGE_FLUSH_INTERVAL_SECONDS=0
+    if [ "${#USAGE_FLUSH_INTERVAL_SECONDS}" -gt 4 ]; then
+      USAGE_FLUSH_INTERVAL_SECONDS=3600
+    elif [ "$USAGE_FLUSH_INTERVAL_SECONDS" -lt 60 ]; then
+      USAGE_FLUSH_INTERVAL_SECONDS=60
+    elif [ "$USAGE_FLUSH_INTERVAL_SECONDS" -gt 3600 ]; then
+      USAGE_FLUSH_INTERVAL_SECONDS=3600
+    fi
+    ;;
+esac
+
 if ! "$LAUNCHER" claude profile-check >/dev/null 2>&1; then
   # stdout, not stderr: a monitor's stderr is discarded, and this is the one
   # message that explains why rung 2 is about to be dead for the session.
@@ -94,7 +112,9 @@ fi
 
 # Never fall back to the CLI's host-wide read position: with it, the first of
 # the user's Claude sessions to poll consumes every other session's events.
+HAS_REAL_SESSION_ID=1
 if [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  HAS_REAL_SESSION_ID=0
   CLAUDE_CODE_SESSION_ID="inbox-follow-$$-$(date +%s)"
   export CLAUDE_CODE_SESSION_ID
 fi
@@ -107,9 +127,18 @@ heartbeat_is_fresh() {
 
 consecutive_failures=0
 notified_failure=0
+last_usage_flush="$(date +%s)"
 
 while true; do
   sleep_for="$POLL_INTERVAL_SECONDS"
+
+  if [ "$HAS_REAL_SESSION_ID" = "1" ]; then
+    now_epoch="$(date +%s)"
+    if [ $((now_epoch - last_usage_flush)) -ge "$USAGE_FLUSH_INTERVAL_SECONDS" ]; then
+      nohup "$LAUNCHER" claude usage-report --interval </dev/null >/dev/null 2>&1 &
+      last_usage_flush="$now_epoch"
+    fi
+  fi
 
   if [ "$RESPECT_CHANNEL" = "1" ] && heartbeat_is_fresh; then
     : # channel rung appears live this cycle — skip the redundant poll.
