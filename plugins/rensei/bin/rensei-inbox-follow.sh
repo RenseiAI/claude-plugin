@@ -52,6 +52,8 @@
 set -euo pipefail
 
 LAUNCHER="${1:?Rensei launcher path is required}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+USAGE_REPORT_HELPER="${SCRIPT_DIR}/rensei-usage-report.sh"
 
 POLL_INTERVAL_SECONDS="${RENSEI_MONITOR_POLL_INTERVAL:-15}"
 RESPECT_CHANNEL="${RENSEI_MONITOR_RESPECT_CHANNEL:-0}"
@@ -135,7 +137,9 @@ while true; do
   if [ "$HAS_REAL_SESSION_ID" = "1" ]; then
     now_epoch="$(date +%s)"
     if [ $((now_epoch - last_usage_flush)) -ge "$USAGE_FLUSH_INTERVAL_SECONDS" ]; then
-      nohup "$LAUNCHER" claude usage-report --interval </dev/null >/dev/null 2>&1 &
+      if [ -x "$USAGE_REPORT_HELPER" ]; then
+        "$USAGE_REPORT_HELPER" "$LAUNCHER" --interval </dev/null >/dev/null 2>&1 || true
+      fi
       last_usage_flush="$now_epoch"
     fi
   fi
