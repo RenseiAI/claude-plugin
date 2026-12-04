@@ -25,7 +25,7 @@ TMP_IN=""
 if [ ! -t 0 ]; then
   TMP_IN="$(mktemp -t rensei-usage-in.XXXXXX 2>/dev/null || true)"
   if [ -n "$TMP_IN" ]; then
-    head -c 65536 >"$TMP_IN" 2>/dev/null || true
+    { head -c 65536 >"$TMP_IN"; cat >/dev/null; } 2>/dev/null || true
     if [ ! -s "$TMP_IN" ]; then
       rm -f "$TMP_IN" 2>/dev/null || true
       TMP_IN=""

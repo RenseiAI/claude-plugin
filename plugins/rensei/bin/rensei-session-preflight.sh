@@ -25,16 +25,33 @@ set -euo pipefail
 
 LAUNCHER="${1:?Rensei launcher path is required}"
 
+TMP_IN=""
+cleanup() {
+  if [ -n "$TMP_IN" ]; then
+    rm -f "$TMP_IN" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+
 INPUT=""
 if [ ! -t 0 ]; then
-  INPUT="$(cat 2>/dev/null || true)"
+  TMP_IN="$(mktemp -t rensei-preflight-in.XXXXXX 2>/dev/null || true)"
+  if [ -n "$TMP_IN" ]; then
+    # Capture up to 64 KiB and drain any remaining stdin so the caller never
+    # hits EPIPE on a large hook payload.
+    { head -c 65536 >"$TMP_IN"; cat >/dev/null; } 2>/dev/null || true
+    INPUT="$(cat "$TMP_IN" 2>/dev/null || true)"
+  else
+    INPUT="$(head -c 65536 2>/dev/null || true)"
+    cat >/dev/null 2>&1 || true
+  fi
 fi
 
 # payload_field NAME prints the string value of a top-level JSON field.
 # No jq dependency: session ids and paths carry no escaped quotes.
 payload_field() {
   printf '%s' "$INPUT" | tr -d '\n' |
-    sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+    sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" || true
 }
 
 if [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then
@@ -46,7 +63,17 @@ if [ -z "${CLAUDE_PROJECT_DIR:-}" ]; then
   if [ -n "$cwd" ]; then export CLAUDE_PROJECT_DIR="$cwd"; fi
 fi
 
-if ! printf '%s' "$INPUT" | "$LAUNCHER" claude profile-check >/dev/null 2>&1; then
+# Feed stdin via file redirection (or here-string fallback) instead of a pipe
+# so a large hook payload (>64 KiB) cannot trip SIGPIPE under `set -o pipefail`
+# when `claude profile-check` exits 0 without draining all of stdin.
+if [ -n "$TMP_IN" ]; then
+  profile_ok=0
+  "$LAUNCHER" claude profile-check <"$TMP_IN" >/dev/null 2>&1 || profile_ok=$?
+else
+  profile_ok=0
+  "$LAUNCHER" claude profile-check <<<"$INPUT" >/dev/null 2>&1 || profile_ok=$?
+fi
+if [ "$profile_ok" -ne 0 ]; then
   echo "Rensei plugin: the pinned local integration is unavailable; run 'rensei claude install --scope user' from a terminal, then restart Claude Code."
   exit 0
 fi
