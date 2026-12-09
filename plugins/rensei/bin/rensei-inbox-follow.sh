@@ -49,6 +49,42 @@
 # you actually run with --channels and would rather not see duplicates.
 # (CLI-side follow-up: make the heartbeat record channel REGISTRATION rather
 # than poll liveness, and this can safely go back to being the default.)
+#
+# Outage reporting (hysteresis). Every stdout line wakes the session, so a
+# slow or flapping platform must not turn into a stream of "failed" /
+# "recovered" pairs. An outage starts at the first failed poll and ends only
+# after RENSEI_MONITOR_RECOVERY_SUCCESSES polls in a row succeed. Within one
+# outage:
+#   - the failure line prints at most once, and only after the retry backoff
+#     has reached RENSEI_MONITOR_MAX_BACKOFF and at least
+#     RENSEI_MONITOR_FAILURE_NOTICE_AFTER polls have failed;
+#   - a lone success (fewer than RENSEI_MONITOR_RECOVERY_SUCCESSES in a row)
+#     neither ends the outage nor re-arms the failure line, and it does not
+#     restart the backoff: the next failure waits longer than the last one,
+#     so a flapping platform cannot drive a hot retry loop. The poll after a
+#     success runs at the base interval, so recovery is confirmed promptly;
+#   - the recovery line prints only if the failure line printed. An outage
+#     that was never announced ends silently.
+# When the outage ends, polling returns to the base interval.
+#
+# Settings (environment; an out-of-range value prints one line and exits 1):
+#   RENSEI_MONITOR_POLL_INTERVAL         base poll interval, seconds
+#                                        (default 15, 1-3600). The backoff
+#                                        grows by this much per failed poll.
+#   RENSEI_MONITOR_MAX_BACKOFF           backoff cap, seconds (default 300,
+#                                        1-86400). The failure line waits for
+#                                        the backoff to reach it.
+#   RENSEI_MONITOR_FAILURE_NOTICE_AFTER  minimum failed polls in an outage
+#                                        before the failure line may print
+#                                        (default 4, 1-1000). With the other
+#                                        defaults the cap is reached first,
+#                                        at the 20th failed poll.
+#   RENSEI_MONITOR_RECOVERY_SUCCESSES    polls in a row that must succeed to
+#                                        end an outage (default 3, 1-1000).
+#   RENSEI_MONITOR_RESPECT_CHANNEL       1 = skip the poll while the channel
+#                                        heartbeat is fresh (default 0).
+#   RENSEI_USAGE_FLUSH_INTERVAL_SECONDS  usage flush period, seconds (default
+#                                        300, clamped softly to 60-3600).
 set -euo pipefail
 
 LAUNCHER="${1:?Rensei launcher path is required}"
@@ -59,11 +95,12 @@ POLL_INTERVAL_SECONDS="${RENSEI_MONITOR_POLL_INTERVAL:-15}"
 RESPECT_CHANNEL="${RENSEI_MONITOR_RESPECT_CHANNEL:-0}"
 HEARTBEAT_FLAG="${HOME}/.rensei/channel-active.flag"
 
-# How many consecutive failed polls before we say so on stdout (once), and
-# how much we stretch the interval while failing, so a hard outage (expired
-# credential, platform 403) degrades to a slow retry instead of a hot loop.
+# Outage thresholds; see "Outage reporting" above. The backoff stretches the
+# interval while failing, so a hard outage (expired credential, platform 403)
+# degrades to a slow retry instead of a hot loop.
 FAILURE_NOTICE_AFTER="${RENSEI_MONITOR_FAILURE_NOTICE_AFTER:-4}"
 MAX_BACKOFF_SECONDS="${RENSEI_MONITOR_MAX_BACKOFF:-300}"
+RECOVERY_SUCCESSES="${RENSEI_MONITOR_RECOVERY_SUCCESSES:-3}"
 USAGE_FLUSH_INTERVAL_SECONDS="${RENSEI_USAGE_FLUSH_INTERVAL_SECONDS:-300}"
 
 require_uint_between() {
@@ -87,6 +124,7 @@ require_uint_between RENSEI_MONITOR_POLL_INTERVAL "$POLL_INTERVAL_SECONDS" 1 360
 require_uint_between RENSEI_MONITOR_RESPECT_CHANNEL "$RESPECT_CHANNEL" 0 1
 require_uint_between RENSEI_MONITOR_FAILURE_NOTICE_AFTER "$FAILURE_NOTICE_AFTER" 1 1000
 require_uint_between RENSEI_MONITOR_MAX_BACKOFF "$MAX_BACKOFF_SECONDS" 1 86400
+require_uint_between RENSEI_MONITOR_RECOVERY_SUCCESSES "$RECOVERY_SUCCESSES" 1 1000
 
 # Clamp/default RENSEI_USAGE_FLUSH_INTERVAL_SECONDS softly instead of exiting
 # 1, so a misconfigured usage-flush env var never disables the rung-2 monitor.
@@ -127,8 +165,13 @@ heartbeat_is_fresh() {
   [ -f "$HEARTBEAT_FLAG" ] && [ -n "$(find "$HEARTBEAT_FLAG" -mmin -1 2>/dev/null)" ]
 }
 
-consecutive_failures=0
-notified_failure=0
+# Outage state. outage_failures counts failed polls since the outage began
+# (a lone success does not clear it, so it also drives the backoff);
+# successes_in_row counts the successes that may end it.
+in_outage=0
+outage_failures=0
+successes_in_row=0
+announced_failure=0
 last_usage_flush="$(date +%s)"
 
 while true; do
@@ -147,20 +190,30 @@ while true; do
   if [ "$RESPECT_CHANNEL" = "1" ] && heartbeat_is_fresh; then
     : # channel rung appears live this cycle — skip the redundant poll.
   elif "$LAUNCHER" claude channel poll-inbox 2>/dev/null; then
-    if [ "$notified_failure" = "1" ]; then
-      echo "rensei-inbox-follow: swarm-event polling recovered."
+    if [ "$in_outage" = "1" ]; then
+      successes_in_row=$((successes_in_row + 1))
+      if [ "$successes_in_row" -ge "$RECOVERY_SUCCESSES" ]; then
+        if [ "$announced_failure" = "1" ]; then
+          echo "rensei-inbox-follow: swarm-event polling recovered (${successes_in_row} polls in a row succeeded)."
+        fi
+        in_outage=0
+        outage_failures=0
+        successes_in_row=0
+        announced_failure=0
+      fi
     fi
-    consecutive_failures=0
-    notified_failure=0
   else
-    consecutive_failures=$((consecutive_failures + 1))
-    if [ "$consecutive_failures" -ge "$FAILURE_NOTICE_AFTER" ] && [ "$notified_failure" = "0" ]; then
-      echo "rensei-inbox-follow: swarm-event polling has failed ${consecutive_failures} times in a row (fallback rung 2 is not delivering). Run 'rensei claude status' from a terminal to diagnose the pinned integration. Retrying with backoff."
-      notified_failure=1
-    fi
-    # Linear backoff, capped, while we are failing.
-    sleep_for=$((POLL_INTERVAL_SECONDS * consecutive_failures))
+    in_outage=1
+    successes_in_row=0
+    outage_failures=$((outage_failures + 1))
+    # Linear backoff, capped. It keeps growing across lone successes inside
+    # the outage and restarts only when the outage ends.
+    sleep_for=$((POLL_INTERVAL_SECONDS * outage_failures))
     [ "$sleep_for" -gt "$MAX_BACKOFF_SECONDS" ] && sleep_for="$MAX_BACKOFF_SECONDS"
+    if [ "$announced_failure" = "0" ] && [ "$sleep_for" -ge "$MAX_BACKOFF_SECONDS" ] && [ "$outage_failures" -ge "$FAILURE_NOTICE_AFTER" ]; then
+      echo "rensei-inbox-follow: swarm-event polling is failing (${outage_failures} failed polls in this outage; fallback rung 2 is not delivering). Run 'rensei claude status' from a terminal to diagnose the pinned integration. Retrying every ${MAX_BACKOFF_SECONDS}s; this monitor reports again only after ${RECOVERY_SUCCESSES} polls in a row succeed."
+      announced_failure=1
+    fi
   fi
 
   sleep "$sleep_for"
