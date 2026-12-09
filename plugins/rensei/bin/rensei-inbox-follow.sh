@@ -211,7 +211,7 @@ while true; do
     sleep_for=$((POLL_INTERVAL_SECONDS * outage_failures))
     [ "$sleep_for" -gt "$MAX_BACKOFF_SECONDS" ] && sleep_for="$MAX_BACKOFF_SECONDS"
     if [ "$announced_failure" = "0" ] && [ "$sleep_for" -ge "$MAX_BACKOFF_SECONDS" ] && [ "$outage_failures" -ge "$FAILURE_NOTICE_AFTER" ]; then
-      echo "rensei-inbox-follow: swarm-event polling is failing (${outage_failures} failed polls in this outage; fallback rung 2 is not delivering). Run 'rensei claude status' from a terminal to diagnose the pinned integration. Retrying every ${MAX_BACKOFF_SECONDS}s; this monitor reports again only after ${RECOVERY_SUCCESSES} polls in a row succeed."
+      echo "rensei-inbox-follow: swarm-event polling is failing (${outage_failures} failed polls in this outage; fallback rung 2 is not delivering). Run 'rensei claude status' from a terminal to diagnose the pinned integration. Retrying with backoff of up to ${MAX_BACKOFF_SECONDS}s; this monitor reports again only after ${RECOVERY_SUCCESSES} polls in a row succeed."
       announced_failure=1
     fi
   fi
