@@ -87,7 +87,7 @@ TMP_OUT="$(mktemp -t rensei-stop-drain.XXXXXX)"
 cleanup() { rm -f "$TMP_OUT"; }
 trap cleanup EXIT
 
-"$LAUNCHER" claude channel poll-inbox >"$TMP_OUT" 2>/dev/null &
+RENSEI_EVENT_SOURCE=stop "$LAUNCHER" claude channel poll-inbox >"$TMP_OUT" 2>/dev/null &
 PROBE_PID=$!
 
 waited=0
