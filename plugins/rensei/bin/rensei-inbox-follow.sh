@@ -189,7 +189,7 @@ while true; do
 
   if [ "$RESPECT_CHANNEL" = "1" ] && heartbeat_is_fresh; then
     : # channel rung appears live this cycle — skip the redundant poll.
-  elif "$LAUNCHER" claude channel poll-inbox 2>/dev/null; then
+  elif RENSEI_EVENT_SOURCE=monitor "$LAUNCHER" claude channel poll-inbox 2>/dev/null; then
     if [ "$in_outage" = "1" ]; then
       successes_in_row=$((successes_in_row + 1))
       if [ "$successes_in_row" -ge "$RECOVERY_SUCCESSES" ]; then

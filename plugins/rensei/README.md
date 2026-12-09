@@ -139,6 +139,15 @@ With the defaults, the failure line appears at the 20th failed poll of an
 outage (when the backoff reaches 300 seconds). A value outside its range makes
 the monitor print one line and exit.
 
+### Event source tag
+
+Each script tells the CLI which source is polling, through the
+`RENSEI_EVENT_SOURCE` environment variable on that one `poll-inbox` command:
+the monitor sets `monitor` and the Stop hook drain-check sets `stop`. A CLI
+that supports per-session event controls uses the tag to skip the poll when
+that source is disabled. An older CLI ignores the variable, so the scripts
+behave as before.
+
 ## Usage capture
 
 The plugin captures session usage metadata automatically at turn boundaries (`Stop` hook, `--interval`), periodically during long sessions (`rensei-inbox-follow.sh`, every `RENSEI_USAGE_FLUSH_INTERVAL_SECONDS:-300` seconds), and on session exit (`SessionEnd` hook, `--final`):

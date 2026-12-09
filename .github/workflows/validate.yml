@@ -33,5 +33,5 @@ jobs:
           export HOME="$(mktemp -d)"
           claude plugin marketplace add "$GITHUB_WORKSPACE" --scope user
           claude plugin install rensei@rensei --scope user --config mcp_url=https://app.rensei.ai/api/cli/mcp
-          claude plugin list --json | jq -e '.[] | select(.id == "rensei@rensei" and .version == "0.4.2" and .scope == "user" and .enabled == true)'
+          claude plugin list --json | jq -e '.[] | select(.id == "rensei@rensei" and .version == "0.4.3" and .scope == "user" and .enabled == true)'
           claude plugin details rensei@rensei | grep -F 'MCP servers (2)'
