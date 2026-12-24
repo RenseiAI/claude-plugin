@@ -115,6 +115,30 @@ was passed. On a default install the heartbeat is therefore fresh while rung
 If you actually run with `--channels` and would rather not see duplicates,
 set `RENSEI_MONITOR_RESPECT_CHANNEL=1`.
 
+### Monitor settings
+
+The monitor reports a polling outage at most once, so a slow or flapping
+platform does not wake the session over and over. An outage starts at the
+first failed poll and ends only after `RENSEI_MONITOR_RECOVERY_SUCCESSES`
+polls in a row succeed. The failure line prints once per outage, after the
+retry backoff has reached `RENSEI_MONITOR_MAX_BACKOFF` and at least
+`RENSEI_MONITOR_FAILURE_NOTICE_AFTER` polls have failed. The recovery line
+prints only if the failure line did; an outage that was never announced ends
+silently. A lone success inside an outage does not end it, re-arm the failure
+line, or restart the backoff.
+
+| Variable | Default | Range | Meaning |
+| --- | --- | --- | --- |
+| `RENSEI_MONITOR_POLL_INTERVAL` | 15 | 1-3600 | Base poll interval in seconds; the backoff grows by this much per failed poll. |
+| `RENSEI_MONITOR_MAX_BACKOFF` | 300 | 1-86400 | Backoff cap in seconds; the failure line waits until the backoff reaches it. |
+| `RENSEI_MONITOR_FAILURE_NOTICE_AFTER` | 4 | 1-1000 | Minimum failed polls in an outage before the failure line may print. |
+| `RENSEI_MONITOR_RECOVERY_SUCCESSES` | 3 | 1-1000 | Polls in a row that must succeed to end an outage. |
+| `RENSEI_MONITOR_RESPECT_CHANNEL` | 0 | 0-1 | Skip the poll while the channel heartbeat is fresh (see above). |
+
+With the defaults, the failure line appears at the 20th failed poll of an
+outage (when the backoff reaches 300 seconds). A value outside its range makes
+the monitor print one line and exit.
+
 ## Usage capture
 
 The plugin captures session usage metadata automatically at turn boundaries (`Stop` hook, `--interval`), periodically during long sessions (`rensei-inbox-follow.sh`, every `RENSEI_USAGE_FLUSH_INTERVAL_SECONDS:-300` seconds), and on session exit (`SessionEnd` hook, `--final`):
